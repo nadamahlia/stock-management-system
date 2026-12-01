@@ -1,22 +1,79 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { Fragment,useEffect, useState } from 'react';
-import DataTableFilters from '@/components/DataTable/DataTableFilters';
-import type { DataTableColumn, DataTableFilter } from '@/components/DataTable/types';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    CheckCircle2,
+    Info,
+    Package,
+    Pencil,
+    Plus,
+    Power,
+    Trash2,
+} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import DataTable from '@/components/DataTable/DataTable';
+import type {
+    BulkActionReport,
+    DataTableAggregates,
+    DataTableBulkAction,
+    DataTableColumn,
+    DataTableRowAction,
+    DataTableServerMeta,
+} from '@/components/DataTable/types';
+import { useDataTable } from '@/components/DataTable/useDataTable';
+import StockLayout from '@/layouts/StockLayout';
+import type { PageProps } from '@/types';
+
 interface Family {
     id: number;
     name: string;
+}
+
+interface SubFamily {
+    id: number;
+    name: string;
+    family_id: number;
+}
+
+interface Brand {
+    id: number;
+    name: string;
+}
+
+interface Unit {
+    id: number;
+    name: string;
+    symbol: string;
+}
+
+interface ProductTypeOption {
+    value: string;
+    label: string;
 }
 
 interface Product {
     id: number;
     name: string;
     family_id: number;
+    sub_family_id: number | null;
+    product_type: string | null;
+    brand_id: number | null;
+    unit_id: number | null;
+    sku: string | null;
+    model: string | null;
+    color: string | null;
+    purchase_cost: number | string | null;
+    selling_price: number | string | null;
     image_link: string | null;
     user_id: number | null;
     price: number | string | null;
     description: string | null;
     status: 'available' | 'sold';
+    is_active: boolean | null;
+    created_at?: string | null;
     family: Family | null;
+    sub_family?: SubFamily | null;
+    brand?: Brand | null;
+    unit?: Unit | null;
+    variants_count?: number;
 }
 
 interface AuthUser {
@@ -37,54 +94,105 @@ interface PaginatedProducts {
     links: PaginationLink[];
     current_page: number;
     last_page: number;
+    per_page?: number;
     total: number;
     from: number | null;
     to: number | null;
 }
 
-interface Props {
-    products: PaginatedProducts;
-    authUser: AuthUser;
+interface StaticFilters {
+    product_type: string;
+    sub_family_id: string;
 }
 
-export default function Index({ products, authUser }: Props) {
-    const productFilterColumns: DataTableColumn[] = [
-    { key: 'name', label: 'Produit', type: 'text' },
-    { key: 'family_id', label: 'Famille', type: 'number' },
-    { key: 'image_link', label: 'Image', type: 'text', filterable: false },
-    { key: 'price', label: 'Prix', type: 'number' },
-    { key: 'status', label: 'Statut', type: 'text' },
-    { key: 'actions', label: 'Actions', type: 'text', filterable: false },
-];
-    const [openMenuId, setOpenMenuId] = useState<number | null>(null);
-    const [detailsProductId, setDetailsProductId] = useState<number | null>(
-        null,);
-    const [search, setSearch] = useState('');
-    const [advancedFilters, setAdvancedFilters] = useState<DataTableFilter[]>([]);
-    const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
-    const [showSelectionDetails, setShowSelectionDetails] = useState(false);
-    const selectedProducts = products.data.filter((product) =>
-        selectedProductIds.includes(product.id),
+interface Props {
+    products: PaginatedProducts;
+    table: DataTableServerMeta;
+    aggregates: DataTableAggregates;
+    productTypes: ProductTypeOption[];
+    families: Family[];
+    subFamilies: SubFamily[];
+    brands: Brand[];
+    units: Unit[];
+    authUser: AuthUser;
+    can?: {
+        export?: boolean;
+    };
+    filters: {
+        product_type?: string;
+        sub_family_id?: string;
+        [key: string]: string | undefined;
+    };
+}
+
+type SharedProps = PageProps<{
+    flash?: {
+        success?: string;
+        error?: string;
+        bulkReport?: BulkActionReport;
+    };
+}>;
+
+const typeBadgeStyles: Record<string, string> = {
+    simple: 'bg-slate-100 text-slate-700',
+    bulk: 'bg-sky-50 text-sky-700',
+    batch: 'bg-amber-50 text-amber-700',
+    serialized: 'bg-violet-50 text-violet-700',
+    service: 'bg-teal-50 text-teal-700',
+};
+
+const shortTypeLabel: Record<string, string> = {
+    simple: 'Simple',
+    bulk: 'Vrac / mesuré',
+    batch: 'Lot / FEFO',
+    serialized: 'Sérialisé',
+    service: 'Service',
+};
+
+const emptyStaticFilters: StaticFilters = {
+    product_type: '',
+    sub_family_id: '',
+};
+
+const formatPrice = (price: Product['price']): string => {
+    if (price === null || price === '' || price === undefined) return '—';
+    const value = Number(price);
+    if (!Number.isFinite(value)) return '—';
+    return `${new Intl.NumberFormat('fr-DZ', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(value)} DA`;
+};
+
+export default function Index({
+    products,
+    table,
+    aggregates,
+    productTypes,
+    subFamilies,
+    authUser,
+    can,
+    filters: serverFilters,
+}: Props) {
+    const { props: shared } = usePage<SharedProps>();
+
+    const [detailsProductId, setDetailsProductId] = useState<number | null>(null);
+    const [bulkProcessing, setBulkProcessing] = useState(false);
+    const [bulkReport, setBulkReport] = useState<BulkActionReport | null>(
+        shared.flash?.bulkReport ?? null,
     );
+
     useEffect(() => {
-    const timeout = setTimeout(() => {
-        router.get(
-            '/products',
-            {
-                name: search,
-     filters: JSON.stringify(advancedFilters),
-            },
-            {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            },
-        );
-    }, 500);
+        if (shared.flash?.bulkReport) {
+            setBulkReport(shared.flash.bulkReport);
+        }
+    }, [shared.flash?.bulkReport]);
 
-    return () => clearTimeout(timeout);
-}, [search, advancedFilters]);
-
+    // Static filters without duplicating any DataTable column filter
+    const [staticFilters, setStaticFilters] = useState<StaticFilters>({
+        product_type: serverFilters?.product_type ?? '',
+        sub_family_id: serverFilters?.sub_family_id ?? '',
+    });
 
     const canCreate = ['admin', 'user'].includes(authUser.role);
 
@@ -92,684 +200,504 @@ export default function Index({ products, authUser }: Props) {
         authUser.role === 'admin' ||
         (authUser.role === 'user' && product.user_id === authUser.id);
 
-    const formatPrice = (price: Product['price']) => {
-        if (price === null || price === '') {
-            return 'Prix non renseigné';
-        }
+    const productTypeLabel = (type: string | null) =>
+        productTypes.find((item) => item.value === type)?.label ??
+        type ??
+        'Produit simple (quantité)';
 
-        const value = Number(price);
+    const columns: DataTableColumn<Product>[] = useMemo(
+        () => [
+            {
+                key: 'name',
+                label: 'Produit',
+                type: 'text',
+                aggregates: ['count'],
+                render: (product) => (
+                    <div>
+                        <div className="font-semibold text-slate-900">{product.name}</div>
+                        {(product.brand || product.model || product.color) && (
+                            <div className="mt-0.5 text-xs text-slate-500">
+                                {[product.brand?.name, product.model, product.color]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </div>
+                        )}
+                    </div>
+                ),
+            },
+            {
+                key: 'sku',
+                label: 'SKU & Type',
+                type: 'text',
+                render: (product) => {
+                    const typeKey = product.product_type ?? 'simple';
+                    return (
+                        <div className="flex flex-col items-start gap-1.5">
+                            {product.sku ? (
+                                <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
+                                    {product.sku}
+                                </span>
+                            ) : (
+                                <span className="text-xs text-slate-400">Sans SKU</span>
+                            )}
+                            <span
+                                className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                    typeBadgeStyles[typeKey] ?? 'bg-slate-100 text-slate-700'
+                                }`}
+                            >
+                                {shortTypeLabel[typeKey] ?? typeKey}
+                            </span>
+                            {(product.variants_count ?? 0) > 1 && (
+                                <span className="inline-flex rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                                    {product.variants_count} variantes
+                                </span>
+                            )}
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'family',
+                label: 'Famille',
+                type: 'text',
+                sortable: false,
+                render: (product) => (
+                    <div>
+                        <div className="font-medium text-slate-700">
+                            {product.family?.name ?? 'Sans famille'}
+                        </div>
+                        {product.sub_family && (
+                            <div className="mt-0.5 text-xs text-slate-500">
+                                {product.sub_family.name}
+                            </div>
+                        )}
+                    </div>
+                ),
+            },
+            {
+                key: 'unit',
+                label: 'Unité',
+                type: 'text',
+                align: 'center',
+                sortable: false,
+                render: (product) =>
+                    product.unit ? (
+                        <span
+                            title={product.unit.name}
+                            className="inline-flex rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs font-semibold text-slate-700"
+                        >
+                            {product.unit.symbol}
+                        </span>
+                    ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                    ),
+            },
+            {
+                key: 'image_link',
+                label: 'Visuel',
+                type: 'text',
+                sortable: false,
+                filterable: false,
+                exportable: false,
+                hidden: true,
+                render: (product) =>
+                    product.image_link ? (
+                        <img
+                            src={product.image_link}
+                            alt={product.name}
+                            className="h-11 w-14 rounded-lg object-cover ring-1 ring-slate-200"
+                        />
+                    ) : (
+                        <div className="flex h-11 w-14 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+                            <Package className="h-4 w-4" />
+                        </div>
+                    ),
+            },
+            {
+                key: 'purchase_cost',
+                label: 'Coût d’achat (DZD)',
+                type: 'numeric',
+                align: 'right',
+                aggregates: ['sum'],
+                formatAggregate: (val) => formatPrice(val),
+                render: (product) => (
+                    <span className="tabular-nums text-slate-700">
+                        {formatPrice(product.purchase_cost)}
+                    </span>
+                ),
+            },
+            {
+                key: 'effective_price',
+                label: 'Prix de vente (DZD)',
+                type: 'numeric',
+                align: 'right',
+                aggregates: ['sum'],
+                formatAggregate: (val) => formatPrice(val),
+                render: (product) => (
+                    <span className="font-semibold tabular-nums text-slate-900">
+                        {formatPrice(product.selling_price ?? product.price)}
+                    </span>
+                ),
+            },
+            {
+                key: 'status',
+                label: 'Statut',
+                type: 'text',
+                render: (product) => (
+                    <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            product.status === 'sold'
+                                ? 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20'
+                                : 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'
+                        }`}
+                    >
+                        {product.status === 'sold' ? 'Vendu' : 'Disponible'}
+                    </span>
+                ),
+            },
+            {
+                key: 'is_active',
+                label: 'Actif',
+                type: 'boolean',
+                align: 'center',
+                render: (product) => (
+                    <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                            product.is_active === false
+                                ? 'bg-slate-100 text-slate-500'
+                                : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                    >
+                        {product.is_active === false ? 'Archivé' : 'Actif'}
+                    </span>
+                ),
+            },
+            {
+                key: 'brand',
+                label: 'Marque',
+                type: 'text',
+                sortable: false,
+                hidden: true,
+                render: (product) => product.brand?.name ?? '—',
+            },
+            {
+                key: 'model',
+                label: 'Modèle',
+                type: 'text',
+                hidden: true,
+            },
+            {
+                key: 'color',
+                label: 'Couleur',
+                type: 'text',
+                hidden: true,
+            },
+            {
+                key: 'created_at',
+                label: 'Créé le',
+                type: 'date',
+                hidden: true,
+                render: (product) =>
+                    product.created_at
+                        ? new Date(product.created_at).toLocaleDateString('fr-DZ')
+                        : '—',
+            },
+        ],
+        [],
+    );
 
-        if (!Number.isFinite(value)) {
-            return 'Prix non renseigné';
-        }
+    const staticParamsRecord = useMemo(() => {
+        const out: Record<string, string> = {};
+        (Object.keys(staticFilters) as Array<keyof StaticFilters>).forEach((k) => {
+            if (staticFilters[k] !== '') {
+                out[k] = staticFilters[k];
+            }
+        });
+        return out;
+    }, [staticFilters]);
 
-        return `${new Intl.NumberFormat('fr-DZ', {
-            maximumFractionDigits: 2,
-        }).format(value)} DA`;
+    const dt = useDataTable<Product>({
+        tableName: table?.name ?? 'products',
+        endpoint: '/products',
+        userId: authUser.id,
+        columns,
+        serverState: table?.state,
+        staticParams: staticParamsRecord,
+        perPageOptions: table?.perPageOptions ?? [10, 25, 50, 100],
+    });
+
+    const updateStaticField = <K extends keyof StaticFilters>(
+        key: K,
+        value: StaticFilters[K],
+    ) => {
+        const next: StaticFilters = { ...staticFilters, [key]: value };
+        setStaticFilters(next);
+
+        const cleaned: Record<string, string> = {};
+        (Object.keys(next) as Array<keyof StaticFilters>).forEach((k) => {
+            if (next[k] !== '') {
+                cleaned[k] = next[k];
+            }
+        });
+
+        dt.applyExternalStaticParams(cleaned, true);
     };
 
-    const deleteProduct = (id: number) => {
-        if (confirm('Voulez-vous vraiment supprimer cette annonce ?')) {
-            router.delete(`/products/${id}`);
-            setOpenMenuId(null);
+    const resetEverything = () => {
+        setStaticFilters(emptyStaticFilters);
+        dt.resetAllFilters({});
+    };
+
+    const extraChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+
+    if (staticFilters.product_type !== '') {
+        extraChips.push({
+            key: 'product_type',
+            label: `Type : ${shortTypeLabel[staticFilters.product_type] ?? staticFilters.product_type}`,
+            onRemove: () => updateStaticField('product_type', ''),
+        });
+    }
+    if (staticFilters.sub_family_id !== '') {
+        extraChips.push({
+            key: 'sub_family_id',
+            label: `Sous-famille : ${subFamilies.find((x) => String(x.id) === staticFilters.sub_family_id)?.name ?? staticFilters.sub_family_id}`,
+            onRemove: () => updateStaticField('sub_family_id', ''),
+        });
+    }
+
+    const deleteSingleProduct = (id: number) => {
+        if (window.confirm('Voulez-vous vraiment supprimer ce produit ?')) {
+            router.delete(`/products/${id}`, { preserveScroll: true });
         }
     };
 
-    const logout = () => {
-        router.post('/logout');
+    const getRowActions = (product: Product): DataTableRowAction<Product>[] => {
+        const actions: DataTableRowAction<Product>[] = [
+            {
+                key: 'details',
+                label:
+                    detailsProductId === product.id
+                        ? 'Masquer les détails'
+                        : 'Afficher les détails',
+                icon: <Info className="h-3.5 w-3.5 text-slate-400" />,
+                onClick: (row) =>
+                    setDetailsProductId((prev) => (prev === row.id ? null : row.id)),
+            },
+        ];
+
+        if (canManage(product)) {
+            actions.push(
+                {
+                    key: 'edit',
+                    label: 'Modifier / Variantes',
+                    icon: <Pencil className="h-3.5 w-3.5 text-slate-400" />,
+                    href: `/products/${product.id}/edit`,
+                },
+                {
+                    key: 'delete',
+                    label: 'Supprimer',
+                    icon: <Trash2 className="h-3.5 w-3.5" />,
+                    variant: 'danger',
+                    onClick: (row) => deleteSingleProduct(row.id),
+                },
+            );
+        }
+
+        return actions;
     };
 
-    const fieldLabel = (status: Product['status']) =>
-        status === 'sold' ? 'Vendu' : 'Disponible';
+    const bulkActions: DataTableBulkAction[] = [
+        {
+            key: 'activate',
+            label: 'Rendre actif au catalogue',
+            icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />,
+            confirmTitle: 'Activer les produits sélectionnés au catalogue',
+            confirmMessage:
+                'Ces articles seront à nouveau proposés dans le catalogue actif.',
+        },
+        {
+            key: 'deactivate',
+            label: 'Archiver (retirer de la vente)',
+            icon: <Power className="h-3.5 w-3.5 text-slate-600" />,
+            confirmTitle: 'Archiver les produits sélectionnés',
+            confirmMessage:
+                'Ces articles seront conservés dans l’historique mais marqués comme archivés.',
+        },
+        {
+            key: 'delete',
+            label: 'Supprimer',
+            icon: <Trash2 className="h-3.5 w-3.5" />,
+            variant: 'danger',
+            confirmTitle: 'Supprimer les produits sélectionnés',
+            confirmMessage:
+                'Seuls vos produits sans commande rattachée seront supprimés ; les autres seront protégés et listés dans le rapport.',
+        },
+    ];
+
+    const handleBulkAction = (
+        actionKey: string,
+        selection: {
+            all: boolean;
+            ids: Array<number | string>;
+            excludedIds: Array<number | string>;
+        },
+    ) => {
+        const queryState = dt.buildQueryPayload({
+            filters: dt.filters,
+            sort: dt.sort,
+            direction: dt.direction,
+            perPage: dt.perPage,
+            page: dt.page,
+        });
+
+        const payload: Record<string, string | boolean | Array<string | number> | unknown> =
+            selection.all
+                ? {
+                      ...queryState,
+                      action: actionKey,
+                      all: true,
+                      excluded_ids: selection.excludedIds,
+                  }
+                : {
+                      action: actionKey,
+                      all: false,
+                      ids: selection.ids,
+                  };
+
+        setBulkProcessing(true);
+
+        router.post('/products/bulk', payload as never, {
+            preserveState: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                dt.clearSelection();
+            },
+            onFinish: () => {
+                setBulkProcessing(false);
+            },
+        });
+    };
 
     return (
-        <>
-            <Head title="Catalogue des produits" />
-
-            <main
-                style={{
-                    padding: '40px',
-                    maxWidth: '1200px',
-                    margin: '0 auto',
-                }}
-            >
-                <header
-                    style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '16px',
-                        flexWrap: 'wrap',
-                        marginBottom: '30px',
-                    }}
-                >
-                    <div>
-                        <h1 style={{ marginBottom: '8px' }}>
-                            Catalogue des produits
-                        </h1>
-                        <p style={{ color: '#666', margin: 0 }}>
-                            Connecté en tant que {authUser.name}
-                        </p>
-                    </div>
-
-                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-    {canCreate && (
-        <Link
-            href="/products/create"
-            style={primaryButtonStyle}
-        >
-            + Déposer une annonce
-        </Link>
-    )}
-
-    <Link
-        href="/orders"
-        style={secondaryButtonStyle}
-    >
-        Mes commandes
-    </Link>
-
-    <button
-        type="button"
-        onClick={logout}
-        style={secondaryButtonStyle}
-    >
-        Déconnexion
-    </button>
-</div>
-                    
-                </header>
-
-                <div style={{ overflowX: 'auto' }}>
-                    <div style={{ marginBottom: '20px' }}>
-    <input
-        type="text"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="Rechercher un produit..."
-        style={{
-            width: '100%',
-            maxWidth: '400px',
-            padding: '12px',
-            border: '1px solid #ccc',
-            borderRadius: '6px',
-            fontSize: '15px',
-        }}
-    />
-</div>
-{selectedProductIds.length > 0 && (
-    <div
-        style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px',
-            marginBottom: '12px',
-            padding: '12px 16px',
-            backgroundColor: '#eff6ff',
-            border: '1px solid #bfdbfe',
-            borderRadius: '8px',
-            color: '#1d4ed8',
-            fontSize: '14px',
-            fontWeight: 500,
-        }}
-    >
-        <span>
-            {selectedProductIds.length} produit(s) sélectionné(s)
-        </span>
-
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button
-                type="button"
-                onClick={() => setShowSelectionDetails((visible) => !visible)}
-                style={{
-                    padding: '8px 12px',
-                    border: '1px solid #2563eb',
-                    borderRadius: '6px',
-                    backgroundColor: '#2563eb',
-                    color: 'white',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                }}
-            >
-                {showSelectionDetails ? 'Masquer la sélection' : 'Voir la sélection'}
-            </button>
-
-            <button
-                type="button"
-                onClick={() => {
-                    setSelectedProductIds([]);
-                    setShowSelectionDetails(false);
-                }}
-                style={{
-                    padding: '8px 12px',
-                    border: '1px solid #bfdbfe',
-                    borderRadius: '6px',
-                    backgroundColor: 'white',
-                    color: '#1d4ed8',
-                    cursor: 'pointer',
-                    fontWeight: 600,
-                }}
-            >
-                Tout désélectionner
-            </button>
-        </div>
-    </div>
-)}
-{showSelectionDetails && (
-    <section
-        aria-label="Détails des produits sélectionnés"
-        style={{
-            marginBottom: '20px',
-            padding: '20px',
-            backgroundColor: '#ffffff',
-            border: '1px solid #e2e8f0',
-            borderRadius: '10px',
-            boxShadow: '0 2px 8px rgba(15, 23, 42, 0.05)',
-        }}
-    >
-        <div
-            style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '12px',
-                marginBottom: '16px',
-            }}
-        >
-            <div>
-                <h2 style={{ margin: 0, fontSize: '18px', color: '#0f172a' }}>
-                    Produits sélectionnés
-                </h2>
-                <p style={{ margin: '5px 0 0', color: '#64748b', fontSize: '13px' }}>
-                    Détails des produits sélectionnés sur cette page
-                </p>
-            </div>
-            <button
-                type="button"
-                onClick={() => setShowSelectionDetails(false)}
-                style={{ ...secondaryButtonStyle, padding: '7px 11px' }}
-            >
-                Fermer
-            </button>
-        </div>
-
-        {selectedProducts.length === 0 ? (
-            <p style={{ margin: 0, color: '#64748b' }}>
-                Aucun produit sélectionné n'est présent sur cette page.
-            </p>
-        ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
-                {selectedProducts.map((product) => (
-                    <article
-                        key={product.id}
-                        style={{
-                            padding: '14px',
-                            border: '1px solid #e2e8f0',
-                            borderRadius: '8px',
-                            backgroundColor: '#f8fafc',
-                            minWidth: 0,
-                        }}
+        <StockLayout
+            current="products"
+            title="Catalogue des produits"
+            subtitle={`${products.total} référence(s) · Devise DZD`}
+            actions={
+                canCreate && (
+                    <Link
+                        href="/products/create"
+                        className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800"
                     >
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '12px' }}>
-                            {product.image_link ? (
-                                <img
-                                    src={product.image_link}
-                                    alt={product.name}
-                                    width="58"
-                                    height="58"
-                                    style={{ objectFit: 'cover', borderRadius: '7px', flexShrink: 0 }}
-                                />
-                            ) : (
-                                <div style={{ width: '58px', height: '58px', borderRadius: '7px', backgroundColor: '#e2e8f0', display: 'grid', placeItems: 'center', color: '#64748b', fontSize: '11px', flexShrink: 0 }}>
-                                    Pas d'image
-                                </div>
-                            )}
-                            <div style={{ minWidth: 0 }}>
-                                <h3 style={{ margin: '0 0 4px', fontSize: '15px', color: '#0f172a', overflowWrap: 'anywhere' }}>
-                                    {product.name}
-                                </h3>
-                                <span style={{ color: '#64748b', fontSize: '12px' }}>
-                                    {product.family?.name ?? 'Sans famille'}
-                                </span>
-                            </div>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '9px', fontSize: '13px' }}>
-                            <span style={{ color: '#64748b' }}>Prix</span>
-                            <strong style={{ color: '#0f172a', textAlign: 'right' }}>{formatPrice(product.price)}</strong>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', fontSize: '13px' }}>
-                            <span style={{ color: '#64748b' }}>Statut</span>
-                            <strong style={{ color: product.status === 'sold' ? '#b91c1c' : '#15803d' }}>
-                                {fieldLabel(product.status)}
-                            </strong>
-                        </div>
-                        <p style={{ margin: 0, paddingTop: '10px', borderTop: '1px solid #e2e8f0', color: '#475569', fontSize: '13px', lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                            {product.description?.trim() || 'Aucune description fournie.'}
-                        </p>
-                    </article>
-                ))}
-            </div>
-        )}
-    </section>
-)}
-<table
-                        style={{
-                            width: '100%',
-                            borderCollapse: 'collapse',
-                            backgroundColor: 'white',
-                        }}
-                    >
-                        <thead>
-   <tr>
-    <th style={thStyle}>
-        <input
-            type="checkbox"
-            checked={
-                products.data.length > 0 &&
-                products.data.every((product) =>
-                    selectedProductIds.includes(product.id),
+                        <Plus className="h-4 w-4" />
+                        Nouveau produit
+                    </Link>
                 )
             }
-            onChange={(e) => {
-                if (e.target.checked) {
-                    setSelectedProductIds(
-                        products.data.map((product) => product.id),
-                    );
-                } else {
-                    setSelectedProductIds([]);
-                }
-            }}
-        />
-    </th>
-    <th style={thStyle}>Produit</th>
-    <th style={thStyle}>Famille</th>
-    <th style={thStyle}>Image</th>
-    <th style={thStyle}>Prix</th>
-    <th style={thStyle}>Statut</th>
-    <th style={thStyle}>Actions</th>
-</tr>
-    <tr>
-        <DataTableFilters
-            columns={productFilterColumns}
-            onFiltersChange={setAdvancedFilters}
-        />
-    </tr>
-</thead>
+        >
+            <Head title="Catalogue des produits" />
 
-                        <tbody>
-    {products.data.map((product) => (
-        <Fragment key={product.id}>
-            <tr>
-                {/* Selection checkbox */}
-                <td style={tdStyle}>
-                    <input
-                        type="checkbox"
-                        checked={selectedProductIds.includes(product.id)}
-                        onChange={(e) => {
-                            if (e.target.checked) {
-                                setSelectedProductIds((previous) => [
-                                    ...previous,
-                                    product.id,
-                                ]);
-                            } else {
-                                setSelectedProductIds((previous) =>
-                                    previous.filter((id) => id !== product.id),
-                                );
-                            }
-                        }}
-                    />
-                </td>
-
-                <td style={tdStyle}>
-                    <strong>{product.name}</strong>
-                </td>
-
-                                        <td style={tdStyle}>
-                                            {product.family?.name ??
-                                                'Sans famille'}
-                                        </td>
-
-                                        <td style={tdStyle}>
-                                            {product.image_link ? (
-                                                <img
-                                                    src={product.image_link}
-                                                    alt={product.name}
-                                                    width="90"
-                                                    height="65"
-                                                    style={{
-                                                        objectFit: 'cover',
-                                                        borderRadius: '6px',
-                                                    }}
-                                                />
-                                            ) : (
-                                                <span
-                                                    style={{ color: '#777' }}
-                                                >
-                                                    Pas de photo
-                                                </span>
-                                            )}
-                                        </td>
-
-                                        <td
-                                            style={{
-                                                ...tdStyle,
-                                                fontWeight: 'bold',
-                                                whiteSpace: 'nowrap',
-                                            }}
-                                        >
-                                            {formatPrice(product.price)}
-                                        </td>
-
-                                        <td style={tdStyle}>
-                                            <span
-                                                style={{
-                                                    ...statusStyle,
-                                                    backgroundColor:
-                                                        product.status === 'sold'
-                                                            ? '#fee2e2'
-                                                            : '#dcfce7',
-                                                    color:
-                                                        product.status === 'sold'
-                                                            ? '#991b1b'
-                                                            : '#166534',
-                                                }}
-                                            >
-                                                {fieldLabel(product.status)}
-                                            </span>
-                                        </td>
-
-                                        <td
-                                            style={{
-                                                ...tdStyle,
-                                                position: 'relative',
-                                            }}
-                                        >
-                                            <button
-                                                type="button"
-                                                aria-expanded={
-                                                    openMenuId === product.id
-                                                }
-                                                onClick={() =>
-                                                    setOpenMenuId(
-                                                        openMenuId ===
-                                                            product.id
-                                                            ? null
-                                                            : product.id,
-                                                    )
-                                                }
-                                                style={secondaryButtonStyle}
-                                            >
-                                                ⋮ Menu
-                                            </button>
-
-                                            {openMenuId === product.id && (
-                                                <div style={menuStyle}>
-                                                    <button
-                                                        type="button"
-                                                        style={menuItemStyle}
-                                                        onClick={() => {
-                                                            setDetailsProductId(
-                                                                detailsProductId ===
-                                                                    product.id
-                                                                    ? null
-                                                                    : product.id,
-                                                            );
-                                                            setOpenMenuId(null);
-                                                        }}
-                                                    >
-                                                        Afficher les détails
-                                                    </button>
-
-                                                    {canManage(product) && (
-                                                        <>
-                                                            <Link
-                                                                href={`/products/${product.id}/edit`}
-                                                                style={
-                                                                    menuLinkStyle
-                                                                }
-                                                            >
-                                                                Modifier
-                                                            </Link>
-
-                                                            <button
-                                                                type="button"
-                                                                style={{
-                                                                    ...menuItemStyle,
-                                                                    color: '#b91c1c',
-                                                                }}
-                                                                onClick={() =>
-                                                                    deleteProduct(
-                                                                        product.id,
-                                                                    )
-                                                                }
-                                                            >
-                                                                Supprimer
-                                                            </button>
-                                                        </>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </td>
-                                    </tr>
-
-                                    {detailsProductId === product.id && (
-                                        <tr>
-                                            <td
-                                                colSpan={7}
-                                                style={{
-                                                    ...tdStyle,
-                                                    backgroundColor: '#f8fafc',
-                                                }}
-                                            >
-                                                <h3
-                                                    style={{
-                                                        marginTop: 0,
-                                                    }}
-                                                >
-                                                    Détails de l'annonce
-                                                </h3>
-
-                                                <p>
-                                                    <strong>Produit :</strong>{' '}
-                                                    {product.name}
-                                                </p>
-
-                                                <p>
-                                                    <strong>Famille :</strong>{' '}
-                                                    {product.family?.name ??
-                                                        'Sans famille'}
-                                                </p>
-
-                                                <p>
-                                                    <strong>Prix :</strong>{' '}
-                                                    {formatPrice(product.price)}
-                                                </p>
-
-                                                <p>
-                                                    <strong>Statut :</strong>{' '}
-                                                    {fieldLabel(product.status)}
-                                                </p>
-
-                                                <p>
-                                                    <strong>Description :</strong>
-                                                </p>
-
-                                                <p
-                                                    style={{
-                                                        whiteSpace: 'pre-wrap',
-                                                    }}
-                                                >
-                                                    {product.description?.trim() ||
-                                                        'Aucune description fournie.'}
-                                                </p>
-
-                                                {authUser.role === 'admin' && (
-                                                    <p
-                                                        style={{
-                                                            color: '#666',
-                                                            fontSize: '13px',
-                                                        }}
-                                                    >
-                                                        Identifiant interne :
-                                                        {' '}{product.id}
-                                                    </p>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    )}
-                                </Fragment>
+            <DataTable<Product>
+                tableName={table?.name ?? 'products'}
+                endpoint="/products"
+                userId={authUser.id}
+                rows={products.data}
+                rowKey={(row) => row.id}
+                columns={columns}
+                pagination={{
+                    current_page: products.current_page,
+                    last_page: products.last_page,
+                    per_page: products.per_page,
+                    total: products.total,
+                    from: products.from,
+                    to: products.to,
+                }}
+                serverState={table?.state}
+                perPageOptions={table?.perPageOptions ?? [10, 25, 50, 100]}
+                aggregates={aggregates}
+                selectionAggregatesUrl="/products/aggregates"
+                controller={dt}
+                selectable
+                bulkActions={bulkActions}
+                bulkProcessing={bulkProcessing}
+                bulkReport={bulkReport}
+                onDismissBulkReport={() => setBulkReport(null)}
+                onExecuteBulkAction={handleBulkAction}
+                exportUrl="/products/export"
+                canExport={Boolean(can?.export)}
+                getRowActions={getRowActions}
+                extraFilterChips={extraChips}
+                onResetAll={resetEverything}
+                emptyMessage="Aucun produit trouvé pour ces critères."
+                toolbarLeft={
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            aria-label="Filtrer par type de produit"
+                            value={staticFilters.product_type}
+                            onChange={(e) => updateStaticField('product_type', e.target.value)}
+                            className="rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pl-2.5 pr-7 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:bg-white focus:ring-indigo-500"
+                        >
+                            <option value="">Tous les types</option>
+                            {productTypes.map((t) => (
+                                <option key={t.value} value={t.value}>
+                                    Type : {shortTypeLabel[t.value] ?? t.label}
+                                </option>
                             ))}
+                        </select>
 
-                            {products.data.length === 0 && (
-                                <tr>
-                                    <td
-                                        colSpan={7}
-                                        style={{
-                                            ...tdStyle,
-                                            textAlign: 'center',
-                                        }}
-                                    >
-                                        Aucune annonce pour le moment.
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-                <div
-    style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '12px',
-        marginTop: '20px',
-    }}
->
-    <p style={{ color: '#666', fontSize: '14px' }}>
-        Affichage de {products.from ?? 0} à {products.to ?? 0} sur{' '}
-        {products.total} produits
-    </p>
-
-    <nav
-        aria-label="Pagination"
-        style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '6px',
-        }}
-    >
-        {products.links.map((link, index) => {
-            const label = link.label
-                .replace(/&laquo;/g, '‹')
-                .replace(/&raquo;/g, '›');
-
-            const buttonStyle = {
-                display: 'inline-block',
-                padding: '8px 12px',
-                border: '1px solid #ddd',
-                borderRadius: '5px',
-                textDecoration: 'none',
-                backgroundColor: link.active ? '#2563eb' : '#fff',
-                color: link.active ? '#fff' : '#222',
-                opacity: link.url ? 1 : 0.5,
-            };
-
-            return link.url ? (
-                <Link
-                    key={`${link.label}-${index}`}
-                    href={link.url}
-                    preserveScroll
-                    style={buttonStyle}
-                >
-                    {label}
-                </Link>
-            ) : (
-                <span
-                    key={`${link.label}-${index}`}
-                    style={buttonStyle}
-                >
-                    {label}
-                </span>
-            );
-        })}
-    </nav>
-</div>
-            </main>
-        </>
+                        <select
+                            aria-label="Filtrer par sous-famille"
+                            value={staticFilters.sub_family_id}
+                            onChange={(e) => updateStaticField('sub_family_id', e.target.value)}
+                            className="rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 pl-2.5 pr-7 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:bg-white focus:ring-indigo-500"
+                        >
+                            <option value="">Toutes les sous-familles</option>
+                            {subFamilies.map((sf) => (
+                                <option key={sf.id} value={String(sf.id)}>
+                                    Sous-famille : {sf.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                }
+                renderExpandedRow={(product) =>
+                    detailsProductId === product.id ? (
+                        <div>
+                            <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-3">
+                                <div>
+                                    <span className="text-slate-400">Type & Unité</span>
+                                    <p className="mt-1 font-medium text-slate-900">
+                                        {productTypeLabel(product.product_type)}
+                                        {product.unit
+                                            ? ` · ${product.unit.name} (${product.unit.symbol})`
+                                            : ''}
+                                    </p>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400">
+                                        Marque, Modèle & Couleur
+                                    </span>
+                                    <p className="mt-1 font-medium text-slate-900">
+                                        {[product.brand?.name, product.model, product.color]
+                                            .filter(Boolean)
+                                            .join(' · ') || 'Non renseigné'}
+                                    </p>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400">Tarifs & Marge (DZD)</span>
+                                    <p className="mt-1 font-medium text-slate-900">
+                                        Coût d’achat : {formatPrice(product.purchase_cost)} · Prix de vente :{' '}
+                                        {formatPrice(product.selling_price ?? product.price)}
+                                    </p>
+                                </div>
+                            </div>
+                            <p className="mt-3 whitespace-pre-wrap border-t border-slate-200/80 pt-3 text-xs text-slate-600">
+                                {product.description?.trim() || 'Aucune description fournie.'}
+                            </p>
+                        </div>
+                    ) : null
+                }
+            />
+        </StockLayout>
     );
 }
-
-const thStyle = {
-    textAlign: 'left' as const,
-    padding: '14px 12px',
-    borderBottom: '2px solid #ddd',
-    backgroundColor: '#f8fafc',
-    whiteSpace: 'nowrap' as const,
-};
-
-const tdStyle = {
-    padding: '15px 12px',
-    borderBottom: '1px solid #ddd',
-    verticalAlign: 'middle' as const,
-};
-
-const primaryButtonStyle = {
-    padding: '10px 16px',
-    backgroundColor: '#2563eb',
-    color: 'white',
-    textDecoration: 'none',
-    borderRadius: '6px',
-    border: 'none',
-    cursor: 'pointer',
-};
-
-const secondaryButtonStyle = {
-    padding: '10px 14px',
-    backgroundColor: 'white',
-    color: '#222',
-    border: '1px solid #ccc',
-    borderRadius: '6px',
-    cursor: 'pointer',
-};
-
-const statusStyle = {
-    padding: '5px 9px',
-    borderRadius: '20px',
-    fontSize: '13px',
-    whiteSpace: 'nowrap' as const,
-};
-
-const menuStyle = {
-    position: 'absolute' as const,
-    top: '55px',
-    right: '10px',
-    zIndex: 10,
-    minWidth: '180px',
-    padding: '6px',
-    backgroundColor: 'white',
-    border: '1px solid #ddd',
-    borderRadius: '8px',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
-};
-
-const menuItemStyle = {
-    display: 'block',
-    width: '100%',
-    padding: '10px',
-    textAlign: 'left' as const,
-    border: 'none',
-    background: 'white',
-    cursor: 'pointer',
-    color: '#222',
-};
-
-const menuLinkStyle = {
-    display: 'block',
-    padding: '10px',
-    color: '#222',
-    textDecoration: 'none',
-};

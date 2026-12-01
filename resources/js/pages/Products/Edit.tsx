@@ -1,154 +1,131 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-
-interface Family {
-    id: number;
-    name: string;
-}
+import { ArrowLeft } from 'lucide-react';
+import ProductForm, {
+    type Brand,
+    type Family,
+    type ProductFormData,
+    type ProductTypeOption,
+    type SubFamily,
+    type Unit,
+} from '@/components/Products/ProductForm';
+import ProductVariantsSection, {
+    type ProductVariantItem,
+} from '@/components/Products/ProductVariantsSection';
+import StockLayout from '@/layouts/StockLayout';
 
 interface Product {
     id: number;
     name: string;
     family_id: number;
+    sub_family_id: number | null;
+    product_type: string | null;
+    brand_id: number | null;
+    unit_id: number | null;
+    sku: string | null;
+    model: string | null;
+    color: string | null;
+    purchase_cost: number | string | null;
+    selling_price: number | string | null;
     image_link: string | null;
+    price: number | string | null;
+    description: string | null;
+    status: 'available' | 'sold' | null;
+    is_active: boolean | null;
+    variants?: ProductVariantItem[];
 }
 
 interface Props {
     product: Product;
     families: Family[];
+    subFamilies: SubFamily[];
+    brands: Brand[];
+    units: Unit[];
+    productTypes: ProductTypeOption[];
 }
 
-export default function Edit({ product, families }: Props) {
-    const { data, setData, put, processing, errors } = useForm({
-        name: product.name,
-        family_id: String(product.family_id),
-        image_link: product.image_link ?? '',
-    });
+export default function Edit({
+    product,
+    families,
+    subFamilies,
+    brands,
+    units,
+    productTypes,
+}: Props) {
+    const { data, setData, put, processing, errors } =
+        useForm<ProductFormData>({
+            name: product.name,
+            family_id: String(product.family_id),
+            sub_family_id: product.sub_family_id
+                ? String(product.sub_family_id)
+                : '',
+            product_type: product.product_type ?? 'simple',
+            brand_id: product.brand_id ? String(product.brand_id) : '',
+            unit_id: product.unit_id ? String(product.unit_id) : '',
+            sku: product.sku ?? '',
+            model: product.model ?? '',
+            color: product.color ?? '',
+            purchase_cost:
+                product.purchase_cost !== null &&
+                product.purchase_cost !== undefined
+                    ? String(product.purchase_cost)
+                    : '',
+            selling_price:
+                product.selling_price !== null &&
+                product.selling_price !== undefined
+                    ? String(product.selling_price)
+                    : '',
+            image_link: product.image_link ?? '',
+            price:
+                product.price !== null && product.price !== undefined
+                    ? String(product.price)
+                    : '',
+            description: product.description ?? '',
+            status: product.status ?? 'available',
+            is_active: product.is_active ?? true,
+        });
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
-
         put(`/products/${product.id}`);
     };
 
     return (
-        <>
+        <StockLayout
+            current="products"
+            title={`Modifier : ${product.name}`}
+            subtitle="Mettez à jour la fiche stock, les tarifs en DZD et le classement du produit."
+            actions={
+                <Link
+                    href="/products"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                    <ArrowLeft className="h-4 w-4" />
+                    Retour
+                </Link>
+            }
+        >
             <Head title="Modifier un produit" />
 
-            <div
-                style={{
-                    padding: '40px',
-                    maxWidth: '600px',
-                    margin: '0 auto',
-                }}
-            >
-                <h1>Modifier le produit</h1>
+            <div className="mx-auto max-w-3xl space-y-6">
+                <ProductForm
+                    data={data}
+                    errors={errors}
+                    families={families}
+                    subFamilies={subFamilies}
+                    brands={brands}
+                    units={units}
+                    productTypes={productTypes}
+                    processing={processing}
+                    submitLabel="Enregistrer les modifications"
+                    processingLabel="Modification..."
+                    showImagePreview
+                    imagePlaceholder="https://..."
+                    setData={setData}
+                    onSubmit={submit}
+                />
 
-                <form onSubmit={submit}>
-                    <div style={{ marginBottom: '20px' }}>
-                        <label>Nom du produit</label>
-
-                        <input
-                            type="text"
-                            value={data.name}
-                            onChange={(e) => setData('name', e.target.value)}
-                            style={{
-                                display: 'block',
-                                width: '100%',
-                                padding: '10px',
-                                marginTop: '5px',
-                            }}
-                        />
-
-                        {errors.name && (
-                            <div style={{ color: 'red' }}>{errors.name}</div>
-                        )}
-                    </div>
-
-                    <div style={{ marginBottom: '20px' }}>
-                        <label>Famille</label>
-
-                        <select
-                            value={data.family_id}
-                            onChange={(e) =>
-                                setData('family_id', e.target.value)
-                            }
-                            style={{
-                                display: 'block',
-                                width: '100%',
-                                padding: '10px',
-                                marginTop: '5px',
-                            }}
-                        >
-                            <option value="">-- Choisir une famille --</option>
-
-                            {families.map((family) => (
-                                <option key={family.id} value={family.id}>
-                                    {family.name}
-                                </option>
-                            ))}
-                        </select>
-
-                        {errors.family_id && (
-                            <div style={{ color: 'red' }}>
-                                {errors.family_id}
-                            </div>
-                        )}
-                    </div>
-
-                    <div style={{ marginBottom: '20px' }}>
-                        <label>Lien de l'image</label>
-
-                        <input
-                            type="text"
-                            value={data.image_link}
-                            onChange={(e) =>
-                                setData('image_link', e.target.value)
-                            }
-                            placeholder="https://..."
-                            style={{
-                                display: 'block',
-                                width: '100%',
-                                padding: '10px',
-                                marginTop: '5px',
-                            }}
-                        />
-
-                        {errors.image_link && (
-                            <div style={{ color: 'red' }}>
-                                {errors.image_link}
-                            </div>
-                        )}
-                    </div>
-
-                    {data.image_link && (
-                        <div style={{ marginBottom: '20px' }}>
-                            <p>Aperçu :</p>
-
-                            <img
-                                src={data.image_link}
-                                alt={data.name}
-                                width="200"
-                                style={{
-                                    borderRadius: '8px',
-                                }}
-                            />
-                        </div>
-                    )}
-
-                    <button
-                        type="submit"
-                        disabled={processing}
-                        style={{
-                            padding: '10px 20px',
-                            marginRight: '10px',
-                        }}
-                    >
-                        {processing ? 'Modification...' : 'Modifier'}
-                    </button>
-
-                    <Link href="/products">Annuler</Link>
-                </form>
+                <ProductVariantsSection product={product} />
             </div>
-        </>
+        </StockLayout>
     );
 }

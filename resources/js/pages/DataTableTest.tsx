@@ -1,48 +1,105 @@
-import DataTable from '../components/DataTable/DataTable';
+import { Head } from '@inertiajs/react';
+import DataTable from '@/components/DataTable/DataTable';
+import type {
+    DataTableAggregates,
+    DataTableColumn,
+    DataTablePaginationMeta,
+    DataTableServerMeta,
+} from '@/components/DataTable/types';
+import StockLayout from '@/layouts/StockLayout';
 
-import type { DataTableColumn, DataTableAggregation,
-} from '../components/DataTable/types';
-export default function DataTableTest() {
-    return (
-          <div style={{ padding: '30px' }}>
-            <h1>Test du DataTable</h1>
-
-            <DataTable<Product>
-                data={products}
-                columns={columns}
-                aggregations={aggregations}
-            />
-        </div>
-    );
-}
-interface Product {
+interface DemoProduct {
     id: number;
     name: string;
-    price: number | null;
+    sku: string | null;
+    selling_price: number | string | null;
+    price: number | string | null;
     status: string;
+    is_active: boolean;
 }
 
-const columns: DataTableColumn[] = [
-    { key: 'id', label: 'ID', type: 'number' },
+interface DataTableTestProps {
+    products?: {
+        data: DemoProduct[];
+        current_page: number;
+        last_page: number;
+        per_page?: number;
+        total: number;
+        from: number | null;
+        to: number | null;
+    };
+    table?: DataTableServerMeta;
+    aggregates?: DataTableAggregates;
+}
+
+const columns: DataTableColumn<DemoProduct>[] = [
     { key: 'name', label: 'Produit', type: 'text' },
-    { key: 'price', label: 'Prix', type: 'number' },
+    { key: 'sku', label: 'SKU', type: 'text' },
+    {
+        key: 'effective_price',
+        label: 'Tarif (DZD)',
+        type: 'numeric',
+        align: 'right',
+        aggregates: ['sum', 'avg'],
+        render: (row) => {
+            const v = Number(row.selling_price ?? row.price ?? 0);
+            return Number.isFinite(v) && (row.selling_price !== null || row.price !== null)
+                ? `${new Intl.NumberFormat('fr-DZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)} DA`
+                : '—';
+        },
+    },
     { key: 'status', label: 'Statut', type: 'text' },
-];
-const aggregations: DataTableAggregation[] = [
     {
-        column: 'price',
-        type: 'sum',
-        label: 'Somme des prix',
-    },
-    {
-        column: 'id',
-        type: 'count',
-        label: 'Nombre de produits',
+        key: 'is_active',
+        label: 'Actif',
+        type: 'boolean',
+        align: 'center',
+        render: (row) => (row.is_active ? 'Oui' : 'Non'),
     },
 ];
-const products: Product[] = [
-    { id: 1, name: 'iPhone 13', price: 120000, status: 'Disponible' },
-    { id: 2, name: 'Samsung S24', price: 150000, status: 'Vendu' },
-    { id: 3, name: 'Xiaomi Redmi', price: 65000, status: 'Disponible' },
-    { id: 4, name: 'Dell Laptop', price: null, status: 'Disponible'},
-];
+
+export default function DataTableTest({
+    products,
+    table,
+    aggregates,
+}: DataTableTestProps) {
+    const rows = products?.data ?? [];
+    const pagination: DataTablePaginationMeta = products
+        ? {
+              current_page: products.current_page,
+              last_page: products.last_page,
+              per_page: products.per_page,
+              total: products.total,
+              from: products.from,
+              to: products.to,
+          }
+        : {
+              current_page: 1,
+              last_page: 1,
+              total: 0,
+              from: null,
+              to: null,
+          };
+
+    return (
+        <StockLayout
+            current="products"
+            title="Démonstration DataTable générique"
+            subtitle="Bac à sable serveur (filtrage typé, tri, pagination et agrégats SQL)."
+        >
+            <Head title="Test DataTable" />
+
+            <DataTable<DemoProduct>
+                tableName="datatable-demo"
+                endpoint="/datatable-test"
+                rows={rows}
+                rowKey={(r) => r.id}
+                columns={columns}
+                pagination={pagination}
+                serverState={table?.state}
+                perPageOptions={table?.perPageOptions ?? [10, 25, 50, 100]}
+                aggregates={aggregates}
+            />
+        </StockLayout>
+    );
+}

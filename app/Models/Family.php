@@ -7,12 +7,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Family extends Model
 {
-    protected $fillable = [
-        'name',
-    ];
+    protected $fillable = ['name'];
 
     public function products(): HasMany
     {
         return $this->hasMany(Product::class);
+    }
+    
+     public function subFamilies(): HasMany
+    {
+        return $this->hasMany(SubFamily::class);
     }
 }
