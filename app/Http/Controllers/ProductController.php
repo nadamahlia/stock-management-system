@@ -11,6 +11,7 @@ use App\Models\Brand;
 use App\Models\Family;
 use App\Models\Product;
 use App\Models\SubFamily;
+use App\Models\Supplier;
 use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -79,6 +80,13 @@ class ProductController extends Controller
             'variants' => fn ($query) => $query
                 ->orderByDesc('is_default')
                 ->orderBy('id'),
+            'barcodes' => fn ($query) => $query
+                ->orderByDesc('is_primary')
+                ->orderBy('id'),
+            'priceHistories' => fn ($query) => $query
+                ->with('user')
+                ->orderByDesc('id')
+                ->limit(20),
         ]);
 
         return Inertia::render('Products/Edit', [
@@ -187,6 +195,7 @@ class ProductController extends Controller
             'subFamilies' => SubFamily::orderBy('name')->get(),
             'brands' => $brands,
             'units' => $units,
+            'suppliers' => Supplier::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'productTypes' => ProductType::options(),
         ];
     }
@@ -263,6 +272,18 @@ class ProductController extends Controller
                 'numeric',
                 'min:0',
                 'max:9999999999.99',
+            ],
+
+            'min_stock' => [
+                'nullable',
+                'numeric',
+                'min:0',
+            ],
+
+            'supplier_id' => [
+                'nullable',
+                'integer',
+                'exists:suppliers,id',
             ],
 
             'image_link' => ['nullable', 'string'],

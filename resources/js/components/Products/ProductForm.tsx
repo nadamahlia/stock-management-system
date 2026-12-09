@@ -28,6 +28,11 @@ export interface ProductTypeOption {
     label: string;
 }
 
+export interface SupplierOption {
+    id: number;
+    name: string;
+}
+
 export interface ProductFormData {
     name: string;
     family_id: string;
@@ -35,11 +40,13 @@ export interface ProductFormData {
     product_type: string;
     brand_id: string;
     unit_id: string;
+    supplier_id: string;
     sku: string;
     model: string;
     color: string;
     purchase_cost: string;
     selling_price: string;
+    min_stock: string;
     image_link: string;
     price: string;
     description: string;
@@ -54,6 +61,7 @@ interface ProductFormProps {
     subFamilies: SubFamily[];
     brands: Brand[];
     units: Unit[];
+    suppliers?: SupplierOption[];
     productTypes: ProductTypeOption[];
     processing: boolean;
     submitLabel: string;
@@ -81,6 +89,7 @@ export default function ProductForm({
     subFamilies,
     brands,
     units,
+    suppliers = [],
     productTypes,
     processing,
     submitLabel,
@@ -396,6 +405,53 @@ export default function ProductForm({
                             />
                             {errors.selling_price && (
                                 <p className={errorClass}>{errors.selling_price}</p>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                            <label htmlFor="min_stock" className={labelClass}>
+                                Stock minimum (seuil d&apos;alerte)
+                            </label>
+                            <input
+                                id="min_stock"
+                                type="number"
+                                min="0"
+                                step="0.0001"
+                                value={data.min_stock}
+                                onChange={(e) =>
+                                    setData('min_stock', e.target.value)
+                                }
+                                className={inputClass}
+                                placeholder="Ex. 5"
+                            />
+                            {errors.min_stock && (
+                                <p className={errorClass}>{errors.min_stock}</p>
+                            )}
+                        </div>
+
+                        <div>
+                            <label htmlFor="supplier_id" className={labelClass}>
+                                Fournisseur principal
+                            </label>
+                            <select
+                                id="supplier_id"
+                                value={data.supplier_id}
+                                onChange={(e) =>
+                                    setData('supplier_id', e.target.value)
+                                }
+                                className={inputClass}
+                            >
+                                <option value="">-- Aucun fournisseur --</option>
+                                {suppliers.map((s) => (
+                                    <option key={s.id} value={String(s.id)}>
+                                        {s.name}
+                                    </option>
+                                ))}
+                            </select>
+                            {errors.supplier_id && (
+                                <p className={errorClass}>{errors.supplier_id}</p>
                             )}
                         </div>
                     </div>

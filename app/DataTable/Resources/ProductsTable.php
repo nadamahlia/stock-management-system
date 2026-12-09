@@ -63,8 +63,9 @@ class ProductsTable extends DataTableResource
 
     public function decorateRows(Builder $query): void
     {
-        $query->with(['family', 'subFamily', 'brand', 'unit'])
-            ->withCount('variants');
+        $query->with(['family', 'subFamily', 'brand', 'unit', 'supplier'])
+            ->withCount('variants')
+            ->withSum('stockBalances', 'quantity');
     }
 
     public function exportValue(Model $row, Column $column): mixed
@@ -94,6 +95,9 @@ class ProductsTable extends DataTableResource
                 QueryFilter::applyLike($q, 'products.color', $name, boolean: 'or');
                 $q->orWhereHas('variants', function (Builder $variantQuery) use ($name) {
                     QueryFilter::applyLike($variantQuery, 'product_variants.sku', $name);
+                });
+                $q->orWhereHas('barcodes', function (Builder $barcodeQuery) use ($name) {
+                    QueryFilter::applyLike($barcodeQuery, 'product_barcodes.code', $name);
                 });
             });
         }
@@ -148,6 +152,22 @@ class ProductsTable extends DataTableResource
         if (is_string($productType) && ProductType::tryFrom($productType) !== null) {
             $query->where('products.product_type', $productType);
         }
+
+        // Stock availability / alerts filter
+        $stockLevel = $request->input('stock_level');
+        $stockSumExpr = 'COALESCE((SELECT SUM(quantity) FROM stock_balances WHERE stock_balances.product_id = products.id), 0)';
+
+        if ($stockLevel === 'out_of_stock') {
+            $query->where('products.product_type', '!=', ProductType::Service->value)
+                ->whereRaw("{$stockSumExpr} <= 0");
+        } elseif ($stockLevel === 'low_stock') {
+            $query->where('products.product_type', '!=', ProductType::Service->value)
+                ->where('products.min_stock', '>', 0)
+                ->whereRaw("{$stockSumExpr} > 0 AND {$stockSumExpr} <= products.min_stock");
+        } elseif ($stockLevel === 'in_stock') {
+            $query->where('products.product_type', '!=', ProductType::Service->value)
+                ->whereRaw("{$stockSumExpr} > 0");
+        }
     }
 
     public function staticFilterState(Request $request): array
@@ -166,6 +186,7 @@ class ProductsTable extends DataTableResource
             'status' => $string('status'),
             'is_active' => $string('is_active'),
             'product_type' => $string('product_type'),
+            'stock_level' => $string('stock_level'),
             'sort' => $string('sort') !== '' ? $string('sort') : 'latest',
         ];
     }

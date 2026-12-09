@@ -6,6 +6,7 @@ import ProductForm, {
     type ProductFormData,
     type ProductTypeOption,
     type SubFamily,
+    type SupplierOption,
     type Unit,
 } from '@/components/Products/ProductForm';
 import StockLayout from '@/layouts/StockLayout';
@@ -15,6 +16,7 @@ interface Props {
     subFamilies: SubFamily[];
     brands: Brand[];
     units: Unit[];
+    suppliers?: SupplierOption[];
     productTypes: ProductTypeOption[];
 }
 
@@ -23,6 +25,7 @@ export default function Create({
     subFamilies,
     brands,
     units,
+    suppliers = [],
     productTypes,
 }: Props) {
     const { data, setData, post, processing, errors } =
@@ -33,11 +36,13 @@ export default function Create({
             product_type: 'simple',
             brand_id: '',
             unit_id: '',
+            supplier_id: '',
             sku: '',
             model: '',
             color: '',
             purchase_cost: '',
             selling_price: '',
+            min_stock: '0',
             image_link: '',
             price: '',
             description: '',
@@ -75,6 +80,7 @@ export default function Create({
                     subFamilies={subFamilies}
                     brands={brands}
                     units={units}
+                    suppliers={suppliers}
                     productTypes={productTypes}
                     processing={processing}
                     submitLabel="Enregistrer le produit"

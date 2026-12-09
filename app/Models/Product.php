@@ -20,11 +20,13 @@ class Product extends Model
         'product_type',
         'brand_id',
         'unit_id',
+        'supplier_id',
         'sku',
         'model',
         'color',
         'purchase_cost',
         'selling_price',
+        'min_stock',
         'image_link',
         'user_id',
         'price',
@@ -39,6 +41,7 @@ class Product extends Model
             'product_type' => ProductType::class,
             'purchase_cost' => 'decimal:2',
             'selling_price' => 'decimal:2',
+            'min_stock' => 'decimal:4',
             'price' => 'decimal:2',
             'is_active' => 'boolean',
         ];
@@ -72,6 +75,41 @@ class Product extends Model
     public function variants(): HasMany
     {
         return $this->hasMany(ProductVariant::class);
+    }
+
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ProductBarcode::class);
+    }
+
+    public function stockBalances(): HasMany
+    {
+        return $this->hasMany(StockBalance::class);
+    }
+
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+
+    public function lots(): HasMany
+    {
+        return $this->hasMany(ProductLot::class);
+    }
+
+    public function serials(): HasMany
+    {
+        return $this->hasMany(ProductSerial::class);
+    }
+
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
+    }
+
+    public function priceHistories(): HasMany
+    {
+        return $this->hasMany(PriceHistory::class);
     }
 
     public function defaultVariant(): HasOne

@@ -1,22 +1,48 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+    ArrowLeftRight,
+    BarChart3,
     Boxes,
+    CalendarClock,
+    Cpu,
+    FileSpreadsheet,
     Layers,
     LogOut,
     Menu,
     Package,
+    Receipt,
+    RotateCcw,
     Ruler,
+    Settings,
     ShoppingBag,
     Tag,
+    Truck,
+    UserCog,
+    Users,
+    Wallet,
+    Warehouse,
     X,
 } from 'lucide-react';
 import { useState, type PropsWithChildren, type ReactNode } from 'react';
 
 export type NavSection =
+    | 'dashboard'
+    | 'costs'
     | 'products'
     | 'sub-families'
     | 'brands'
     | 'units'
+    | 'warehouses'
+    | 'stock'
+    | 'stock-lots'
+    | 'stock-serials'
+    | 'suppliers'
+    | 'customers'
+    | 'purchases'
+    | 'sales'
+    | 'returns'
+    | 'users'
+    | 'settings'
     | 'orders';
 
 interface StockLayoutProps extends PropsWithChildren {
@@ -33,6 +59,16 @@ interface AuthUser {
     role?: string;
 }
 
+const pilotageLinks: Array<{
+    key: NavSection;
+    label: string;
+    href: string;
+    icon: typeof Package;
+}> = [
+    { key: 'dashboard', label: 'Tableau de bord', href: '/dashboard', icon: BarChart3 },
+    { key: 'costs', label: 'Coûts & Pertes', href: '/costs', icon: Wallet },
+];
+
 const catalogLinks: Array<{
     key: NavSection;
     label: string;
@@ -48,6 +84,61 @@ const catalogLinks: Array<{
     },
     { key: 'brands', label: 'Marques', href: '/brands', icon: Tag },
     { key: 'units', label: 'Unités', href: '/units', icon: Ruler },
+];
+
+const stockLinks: Array<{
+    key: NavSection;
+    label: string;
+    href: string;
+    icon: typeof Package;
+}> = [
+    {
+        key: 'stock',
+        label: 'Mouvements & Soldes',
+        href: '/stock',
+        icon: ArrowLeftRight,
+    },
+    {
+        key: 'stock-lots',
+        label: 'Lots & Péremption',
+        href: '/stock/lots',
+        icon: CalendarClock,
+    },
+    {
+        key: 'stock-serials',
+        label: 'Numéros de série',
+        href: '/stock/serials',
+        icon: Cpu,
+    },
+    {
+        key: 'warehouses',
+        label: 'Entrepôts',
+        href: '/warehouses',
+        icon: Warehouse,
+    },
+];
+
+const commercialLinks: Array<{
+    key: NavSection;
+    label: string;
+    href: string;
+    icon: typeof Package;
+}> = [
+    { key: 'purchases', label: 'Achats', href: '/purchases', icon: FileSpreadsheet },
+    { key: 'sales', label: 'Ventes', href: '/sales', icon: Receipt },
+    { key: 'returns', label: 'Retours', href: '/returns', icon: RotateCcw },
+    { key: 'suppliers', label: 'Fournisseurs', href: '/suppliers', icon: Truck },
+    { key: 'customers', label: 'Clients', href: '/customers', icon: Users },
+];
+
+const adminLinks: Array<{
+    key: NavSection;
+    label: string;
+    href: string;
+    icon: typeof Package;
+}> = [
+    { key: 'users', label: 'Utilisateurs', href: '/users', icon: UserCog },
+    { key: 'settings', label: 'Paramètres', href: '/settings', icon: Settings },
 ];
 
 const marketplaceLinks: Array<{
@@ -137,7 +228,11 @@ export default function StockLayout({
                 </Link>
 
                 <nav className="space-y-6" aria-label="Navigation principale">
+                    {renderNavList(pilotageLinks, 'Pilotage')}
                     {renderNavList(catalogLinks, 'Catalogue')}
+                    {renderNavList(stockLinks, 'Stock & Entrepôts')}
+                    {renderNavList(commercialLinks, 'Commerce & Tiers')}
+                    {user?.role === 'admin' && renderNavList(adminLinks, 'Administration')}
                     {renderNavList(marketplaceLinks, 'Marketplace')}
                 </nav>
             </div>

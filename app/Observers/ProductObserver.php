@@ -19,10 +19,32 @@ class ProductObserver
             'is_active' => $product->is_active ?? true,
             'is_default' => true,
         ]);
+
+        if ($product->purchase_cost !== null || $product->selling_price !== null) {
+            $product->priceHistories()->create([
+                'user_id' => auth()->id(),
+                'old_purchase_cost' => null,
+                'new_purchase_cost' => $product->purchase_cost,
+                'old_selling_price' => null,
+                'new_selling_price' => $product->selling_price,
+                'reason' => 'Création du produit',
+            ]);
+        }
     }
 
     public function updated(Product $product): void
     {
+        if ($product->wasChanged(['purchase_cost', 'selling_price'])) {
+            $product->priceHistories()->create([
+                'user_id' => auth()->id(),
+                'old_purchase_cost' => $product->getOriginal('purchase_cost'),
+                'new_purchase_cost' => $product->purchase_cost,
+                'old_selling_price' => $product->getOriginal('selling_price'),
+                'new_selling_price' => $product->selling_price,
+                'reason' => 'Mise à jour fiche produit',
+            ]);
+        }
+
         if (! $product->supportsVariants()) {
             return;
         }
